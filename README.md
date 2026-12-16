@@ -41,7 +41,7 @@ A federated learning-based mental health support system that provides privacy-pr
    ```
    ENCRYPTION_KEY=your_secure_encryption_key_here
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL_ID=gemini-1.5-pro
+   GEMINI_MODEL_ID=gemini-3.5-flash
    ```
 
 ## 🏗️ Project Structure

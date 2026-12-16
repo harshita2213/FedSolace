@@ -24,7 +24,7 @@ MODEL_PATH = os.getenv("MODEL_PATH", "distilbert-base-uncased")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 print(f"[DEBUG] GEMINI_API_KEY loaded: {'Yes (length: ' + str(len(GEMINI_API_KEY)) + ')' if GEMINI_API_KEY else 'NO - API KEY IS MISSING!'}")
 
-GEMINI_MODEL_ID = os.getenv("GEMINI_MODEL_ID", "gemini-1.5-pro")
+GEMINI_MODEL_ID = os.getenv("GEMINI_MODEL_ID", "gemini-3.5-flash")
 print(f"[DEBUG] GEMINI_MODEL_ID: {GEMINI_MODEL_ID}")
 
 gemini_agent = None
