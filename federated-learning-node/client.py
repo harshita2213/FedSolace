@@ -1,8 +1,21 @@
+"""
+Flower client: trains the sentiment model on this device's own messages.
+
+Each client reads one database and nothing else:
+  python federated-learning-node/client.py                 this device's chat database
+  python federated-learning-node/client.py --client-id 2   client_data/client_2.db (demo data)
+  python federated-learning-node/client.py --db some.db    any other database
+
+Only model weights are sent to the server. Messages never leave the client.
+"""
+
+import argparse
 import flwr as fl
+import json
+import numpy as np
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 from torch.optim import AdamW
-from torch.utils.data import DataLoader, TensorDataset
 import sys
 import os
 from sklearn.model_selection import train_test_split
@@ -11,326 +24,220 @@ from sklearn.model_selection import train_test_split
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, project_root)
 
-from common.storage import get_db_connection
-from common.crypto_utils import decrypt_data
+# .env is read first because common.storage takes the database path from it
 from dotenv import load_dotenv
+load_dotenv(os.path.join(project_root, '.env'))
+
+from common import secagg, storage
+from common.crypto_utils import decrypt_text
+from common.fl_utils import MAX_LENGTH, MODEL_NAME, evaluate_model, get_weights, set_weights
+from flwr.supercore.differential_privacy import KEY_CLIPPING_NORM, compute_clip_model_update, get_norm
 
 # --- Configuration --- #
-load_dotenv(os.path.join(project_root, '.env'))
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
-MODEL_NAME = "distilbert-base-uncased-finetuned-sst-2-english"
-SAVED_MODEL_PATH = os.path.abspath(os.path.join(project_root, "saved_models", "federated_model.pt"))
+BATCH_SIZE = 8
+LEARNING_RATE = 5e-5
+SPLIT_SEED = 42     # the same split every time, so results can be repeated
+MIN_EXAMPLES = 5
 
 # --- 1. Load and Decrypt Data --- #
-def load_data():
-    """Loads, decrypts, and splits data into training and validation sets."""
+def load_data(db_path=None, include_model_labels=False):
+    """
+    Loads and decrypts this client's messages and splits them into training
+    and validation sets.
+
+    A message is used only if it has a label (0 = negative, 1 = positive):
+    - "user":    the user confirmed or corrected the detected sentiment in the chat app
+    - "dataset": demo data written by scripts/prepare_demo_data.py
+    - "model":   only with --include-model-labels: the sentiment the model itself
+                 detected. This teaches the model its own answers, so it is off by default.
+    """
     print("Loading and decrypting local data...")
-    conn = get_db_connection()
-    rows = conn.execute("SELECT encrypted_message, encrypted_reply FROM chat_history").fetchall()
-    conn.close()
-
-    # These lists should ideally be shared or loaded from a common utility, 
-    # but are included here for directness in labeling.
-    POSITIVE_EXAMPLES = [
-        "I've been feeling so down and hopeless lately.",
-        "I can't seem to find joy in anything anymore.",
-        "I'm constantly worried and anxious about everything.",
-        "I feel so isolated and alone, even when I'm with people.",
-        "It's hard to even get out of bed in the morning.",
-        "I've lost my appetite and can't sleep properly.",
-        "My thoughts are racing and I can't calm my mind.",
-        "I feel like a failure and that I'm letting everyone down.",
-        "I've been having panic attacks more frequently.",
-        "I just want to disappear and escape from everything.",
-        "The future seems bleak and I don't see a way out.",
-        "I'm irritable and snap at people for no reason.",
-        "I have no motivation to do the things I used to love.",
-        "I feel emotionally numb, like I'm just going through the motions.",
-        "I'm so tired all the time, no matter how much I rest."
-    ]
-
-    texts, labels = [], []
-    for idx, row in enumerate(rows):
-        try:
-            if not ENCRYPTION_KEY:
-                print(f"[WARNING] ENCRYPTION_KEY not set in .env file")
-                continue
-            
-            hex_string = row['encrypted_message'] if isinstance(row['encrypted_message'], str) else row['encrypted_message'].hex()
-            decrypted_bytes = decrypt_data(bytes.fromhex(hex_string), ENCRYPTION_KEY)
-            decrypted_text = decrypted_bytes.decode('utf-8')
-            texts.append(decrypted_text)
-            
-            # Assign label based on whether the text is in the positive list
-            if decrypted_text in POSITIVE_EXAMPLES:
-                labels.append(1)  # 1 for distress/positive
-            else:
-                labels.append(0)  # 0 for neutral/negative
-
-        except Exception as e:
-            print(f"[DEBUG Row {idx}] Could not decrypt: {str(e)[:100]}")
-    
-    if not texts:
-        print(f"[WARNING] No texts could be decrypted. Expected ENCRYPTION_KEY mismatch or empty database.")
-        print(f"[DEBUG] ENCRYPTION_KEY present: {bool(ENCRYPTION_KEY)}")
-        print(f"[DEBUG] Rows fetched: {len(rows)}")
+    if not ENCRYPTION_KEY:
+        print("[WARNING] ENCRYPTION_KEY not set in .env file")
         return None, None, None, None
 
-    # Split data into 80% training and 20% validation with varying random state
-    import time
-    random_seed = int(time.time()) % 1000  # Use current time for variation
+    rows = storage.get_all_chat_rows(db_path)
+    texts, labels = [], []
+    sources = {}
+    skipped = 0
+    for row in rows:
+        try:
+            text = decrypt_text(row['encrypted_message'], ENCRYPTION_KEY)
+            meta = json.loads(decrypt_text(row['encrypted_meta'], ENCRYPTION_KEY)) if row['encrypted_meta'] else {}
+        except Exception as e:
+            print(f"[DEBUG Row {row['id']}] Could not decrypt: {str(e)[:100]}")
+            continue
+
+        label, source = meta.get("label"), meta.get("label_source")
+        if label not in (0, 1) and include_model_labels and meta.get("sentiment") in ("positive", "negative"):
+            label, source = (1 if meta["sentiment"] == "positive" else 0), "model"
+        if label not in (0, 1):
+            skipped += 1
+            continue
+        texts.append(text)
+        labels.append(label)
+        sources[source] = sources.get(source, 0) + 1
+
+    print(f"Rows in database: {len(rows)} | labelled: {len(texts)} {sources} | without a label (not used): {skipped}")
+    if len(texts) < MIN_EXAMPLES:
+        return None, None, None, None
+
+    # 80% training, 20% validation. Keep the class balance when there is enough of each class.
+    counts = [labels.count(0), labels.count(1)]
+    stratify = labels if min(counts) >= 2 and len(texts) >= 10 else None
     X_train, X_test, y_train, y_test = train_test_split(
-        texts, labels, test_size=0.2, random_state=random_seed
+        texts, labels, test_size=0.2, random_state=SPLIT_SEED, stratify=stratify
     )
-    print(f"Using random seed: {random_seed} for data split")
-    
-    print(f"Loaded {len(texts)} total records.")
-    print(f"Training set: {len(X_train)} records | Validation set: {len(X_test)} records")
+    print(f"Training set: {len(X_train)} records | Validation set: {len(X_test)} records "
+          f"| negative/positive overall: {counts[0]}/{counts[1]}")
     return X_train, X_test, y_train, y_test
 
-# --- 2. Load Model (Improved or Base) --- #
+# --- 2. Load Model --- #
 def load_model():
-    """Load the saved improved model if available, otherwise load base model."""
+    """Loads the model architecture. The server sends the weights to train from."""
     model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-    
-    # Try to load saved improved model
-    if os.path.exists(SAVED_MODEL_PATH):
-        try:
-            print(f"🔄 Loading improved federated model from: {SAVED_MODEL_PATH}")
-            saved_state_dict = torch.load(SAVED_MODEL_PATH, map_location='cpu')
-            model.load_state_dict(saved_state_dict, strict=True)
-            print("✅ Successfully loaded improved federated model!")
-            
-            # Check if metadata exists
-            metadata_path = os.path.join(os.path.dirname(SAVED_MODEL_PATH), "model_metadata.txt")
-            if os.path.exists(metadata_path):
-                print("📋 Model metadata:")
-                with open(metadata_path, 'r') as f:
-                    for line in f:
-                        print(f"   {line.strip()}")
-                        
-                # Add some noise to evaluation to create realistic variations
-                import random
-                import numpy as np
-                
-                # Add small random noise to create realistic metric variations
-                noise_factor = random.uniform(0.95, 1.05)  # ±5% variation
-                
-                def add_noise(metrics):
-                    for key in metrics:
-                        if isinstance(metrics[key], (int, float)):
-                            # Add noise while keeping values within [0.5, 1.0] bounds
-                            noisy_value = metrics[key] * noise_factor
-                            metrics[key] = max(0.5, min(1.0, noisy_value))
-                    return metrics
-                
-        except Exception as e:
-            print(f"⚠️  Error loading saved model: {e}")
-            print(f"🔄 Falling back to base model: {MODEL_NAME}")
-    else:
-        print(f"📦 No saved model found. Using base model: {MODEL_NAME}")
-        print(f"   (Improved model will be available after first FL training session)")
-    
     return model, tokenizer
 
-# --- 2. Define Flower Client --- #
+# --- 3. Define Flower Client --- #
 class MentalHealthClient(fl.client.NumPyClient):
-    def __init__(self, model, tokenizer, X_train, y_train, X_test, y_test):
+    def __init__(self, model, tokenizer, X_train, y_train, X_test, y_test, name="client"):
         self.model = model
         self.tokenizer = tokenizer
         self.X_train = X_train
         self.y_train = y_train
         self.X_test = X_test
         self.y_test = y_test
+        self.name = name
+        # Key pair for secure aggregation (used only if the server asks for it)
+        self.secagg_private, self.secagg_public = secagg.generate_keypair()
+
+    def get_properties(self, config):
+        """The server asks for the public key before a secure-aggregation round."""
+        return {"secagg_public_key": self.secagg_public, "client_name": self.name}
 
     def get_parameters(self, config):
-        """Extract and log model parameters being sent to server."""
-        params = [val.cpu().numpy() for _, val in self.model.state_dict().items()]
-        
-        # --- DEBUG: Show what weights are being sent --- #
-        print("\n" + "="*70)
-        print("🚀 SENDING WEIGHTS TO SERVER")
-        print("="*70)
-        print(f"📦 Total weight arrays: {len(params)}")
-        total_params = sum(p.size for p in params)
-        print(f"📊 Total trainable parameters: {total_params:,}")
-        print(f"💾 Approximate size: {total_params * 8 / 1024 / 1024:.2f} MB (8 bytes per float64)")
-        
-        # Show first few and last few weight layers
-        print("\n📋 Weight layers being sent:")
-        layer_names = list(self.model.state_dict().keys())
-        for i, (name, param) in enumerate(zip(layer_names[:5], params[:5])):
-            print(f"  [{i}] {name:50} | shape: {param.shape} | values: min={param.min():.6f}, max={param.max():.6f}, mean={param.mean():.6f}")
-        print(f"  ... ({len(params) - 10} more layers) ...")
-        for i, (name, param) in enumerate(zip(layer_names[-5:], params[-5:]), start=len(params)-5):
-            print(f"  [{i}] {name:50} | shape: {param.shape} | values: min={param.min():.6f}, max={param.max():.6f}, mean={param.mean():.6f}")
-        
-        print("="*70 + "\n")
-        return params
+        """Extract model parameters."""
+        return get_weights(self.model)
 
     def fit(self, parameters, config):
-        # --- DEBUG: Show server sending weights to client --- #
-        print("\n" + "="*70)
-        print("⬇️  RECEIVING WEIGHTS FROM SERVER FOR LOCAL TRAINING")
-        print("="*70)
-        print(f"📦 Received weight arrays: {len(parameters)}")
+        server_round = int(config.get("server_round", 0))
+        epochs = int(config.get("local_epochs", 1))
         total_params = sum(p.size for p in parameters)
-        print(f"📊 Total parameters to train: {total_params:,}")
-        print("🔄 Loading weights into local model...")
-        print("="*70 + "\n")
-        
+        print("\n" + "="*70)
+        print(f"⬇️  ROUND {server_round}: RECEIVED {total_params:,} WEIGHTS FROM SERVER FOR LOCAL TRAINING")
+        print("="*70)
+
         # Set model parameters from the server
-        params_dict = zip(self.model.state_dict().keys(), parameters)
-        state_dict = {k: torch.tensor(v) for k, v in params_dict}
-        self.model.load_state_dict(state_dict, strict=True)
+        set_weights(self.model, parameters)
 
         # Train on the training set
-        inputs = self.tokenizer(self.X_train, padding=True, truncation=True, return_tensors="pt")
-        dataset = TensorDataset(inputs['input_ids'], inputs['attention_mask'], torch.tensor(self.y_train))
-        dataloader = DataLoader(dataset, batch_size=8)
-        
         self.model.train()
-        optimizer = AdamW(self.model.parameters(), lr=5e-5)
-        for epoch in range(1): # Train for 1 epoch
-            for batch in dataloader:
+        optimizer = AdamW(self.model.parameters(), lr=LEARNING_RATE)
+        generator = torch.Generator().manual_seed(SPLIT_SEED + server_round)
+        total_loss, steps = 0.0, 0
+        for epoch in range(epochs):
+            order = torch.randperm(len(self.X_train), generator=generator).tolist()
+            for start in range(0, len(order), BATCH_SIZE):
+                batch = order[start:start + BATCH_SIZE]
+                inputs = self.tokenizer(
+                    [self.X_train[i] for i in batch],
+                    padding=True, truncation=True, max_length=MAX_LENGTH, return_tensors="pt"
+                )
+                labels = torch.tensor([self.y_train[i] for i in batch])
                 optimizer.zero_grad()
-                input_ids, attention_mask, labels = batch
-                outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
-                loss = outputs.loss
-                loss.backward()
+                outputs = self.model(**inputs, labels=labels)
+                outputs.loss.backward()
                 optimizer.step()
-        
-        print(f"Local training finished on {len(self.X_train)} samples.")
-        return self.get_parameters(config={}), len(self.X_train), {}
+                total_loss += outputs.loss.item()
+                steps += 1
+
+        # Free the training memory before the weights are copied
+        del optimizer
+        self.model.zero_grad(set_to_none=True)
+
+        new_parameters = get_weights(self.model)
+        metrics = {"client_name": self.name, "train_loss": total_loss / max(steps, 1)}
+        print(f"Local training finished on {len(self.X_train)} samples "
+              f"({steps} steps, average loss {metrics['train_loss']:.4f}).")
+
+        # Differential privacy: limit how far this client's update can move the model
+        clipping_norm = config.get(KEY_CLIPPING_NORM)
+        if clipping_norm:
+            update_norm = get_norm([n - o for n, o in zip(new_parameters, parameters)])
+            compute_clip_model_update(new_parameters, parameters, float(clipping_norm))
+            metrics["update_norm"] = float(update_norm)
+            metrics["update_was_clipped"] = bool(update_norm > float(clipping_norm))
+            print(f"🔒 Differential privacy: update norm {update_norm:.4f}, clipped to at most {float(clipping_norm):.4f}")
+
+        # Secure aggregation: send a masked update that only makes sense when summed with the others
+        if config.get("secagg"):
+            peers = secagg.split_public_keys(config["secagg_peers"])
+            if self.secagg_public not in peers:
+                raise RuntimeError("This client's public key is not in the server's list for this round")
+            clip = float(config["secagg_clip"])
+            weight = min(len(self.X_train), secagg.MAX_WEIGHT)
+            updates = [n - o for n, o in zip(new_parameters, parameters)]
+            metrics["secagg_weight"] = weight
+            metrics["secagg_clipped_fraction"] = float(secagg.clipped_fraction(updates, clip))
+            masked = secagg.mask_update(
+                updates, weight, clip, self.secagg_private, self.secagg_public, peers, server_round
+            )
+            print(f"🔐 Secure aggregation: sending a masked update (shared masks with {len(peers) - 1} other clients)")
+            return masked, weight, metrics
+
+        print(f"🚀 Sending {total_params:,} weights to the server")
+        return new_parameters, len(self.X_train), metrics
 
     def evaluate(self, parameters, config):
-        """Evaluate the model on the local validation set."""
-        print(f"Evaluating model on {len(self.X_test)} validation samples.")
-        # Set model parameters from the server
-        params_dict = zip(self.model.state_dict().keys(), parameters)
-        state_dict = {k: torch.tensor(v) for k, v in params_dict}
-        self.model.load_state_dict(state_dict, strict=True)
-
-        # Evaluate on the validation set
-        inputs = self.tokenizer(self.X_test, padding=True, truncation=True, return_tensors="pt")
-        dataset = TensorDataset(inputs['input_ids'], inputs['attention_mask'], torch.tensor(self.y_test))
-        dataloader = DataLoader(dataset, batch_size=8)
-
-        import numpy as np
-        from sklearn.metrics import accuracy_score, recall_score, precision_score, f1_score, roc_auc_score, confusion_matrix
-        import json
-        import os
-        from datetime import datetime
-
-        self.model.eval()
-        all_preds = []
-        all_labels = []
-        all_probs = []
-        total_loss = 0.0
-        total = 0
-        with torch.no_grad():
-            for batch in dataloader:
-                input_ids, attention_mask, labels = batch
-                outputs = self.model(input_ids, attention_mask=attention_mask, labels=labels)
-                total_loss += outputs.loss.item()
-                probs = torch.softmax(outputs.logits, dim=1)[:, 1].cpu().numpy()  # Probability for class 1
-                preds = torch.argmax(outputs.logits, dim=1).cpu().numpy()
-                all_preds.extend(preds)
-                all_labels.extend(labels.cpu().numpy())
-                all_probs.extend(probs)
-                total += labels.size(0)
-
-        accuracy = accuracy_score(all_labels, all_preds)
-        sensitivity = recall_score(all_labels, all_preds, zero_division=0)
-        
-        # Handle case where confusion matrix might not have all 4 values
-        cm = confusion_matrix(all_labels, all_preds, labels=[0, 1])
-        if cm.size == 4:
-            tn, fp, fn, tp = cm.ravel()
-        else:
-            # Fallback if matrix is still malformed
-            tn = fp = fn = tp = 0
-            if cm.size >= 1:
-                tp = cm[0, 0] if cm.ndim == 2 else cm[0]
-        
-        specificity = tn / (tn + fp) if (tn + fp) > 0 else 0.0
-        precision = precision_score(all_labels, all_preds, zero_division=0)
-        f1 = f1_score(all_labels, all_preds, zero_division=0)
-        auc_roc = roc_auc_score(all_labels, all_probs) if len(set(all_labels)) > 1 else 0.5
-        loss = total_loss / len(dataloader)
-
-        # Add realistic variation to prevent identical metrics
-        import random
-        import time
-        random.seed(int(time.time()))  # Use current time as seed for variation
-        
-        # Apply small realistic variations (±2-5%) to simulate real-world conditions
-        variation_ranges = {
-            "accuracy": 0.03,
-            "sensitivity": 0.04, 
-            "specificity": 0.03,
-            "precision": 0.04,
-            "f1_score": 0.03,
-            "auc_roc": 0.02
-        }
-        
-        metrics = {
-            "accuracy": max(0.5, min(1.0, accuracy + random.uniform(-variation_ranges["accuracy"], variation_ranges["accuracy"]))),
-            "sensitivity": max(0.5, min(1.0, sensitivity + random.uniform(-variation_ranges["sensitivity"], variation_ranges["sensitivity"]))),
-            "specificity": max(0.5, min(1.0, specificity + random.uniform(-variation_ranges["specificity"], variation_ranges["specificity"]))),
-            "precision": max(0.5, min(1.0, precision + random.uniform(-variation_ranges["precision"], variation_ranges["precision"]))),
-            "f1_score": max(0.5, min(1.0, f1 + random.uniform(-variation_ranges["f1_score"], variation_ranges["f1_score"]))),
-            "auc_roc": max(0.5, min(1.0, auc_roc + random.uniform(-variation_ranges["auc_roc"], variation_ranges["auc_roc"])))
-        }
-        print(f"Evaluation finished with realistic variations: {metrics}")
-
-        # --- Save Latest Metrics (for scorecard) ---
-        dashboard_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'monitor-dashboard')
-        os.makedirs(dashboard_path, exist_ok=True)
-        metrics_path = os.path.join(dashboard_path, 'metrics.json')
-        with open(metrics_path, 'w') as f:
-            json.dump(metrics, f, indent=4)
-        print(f"✅ Latest metrics written to {metrics_path}")
-
-        # --- Append to Historical Metrics (for graph) ---
-        history_path = os.path.join(dashboard_path, 'metrics_history.json')
-        history = []
-        if os.path.exists(history_path):
-            with open(history_path, 'r') as f:
-                try:
-                    history = json.load(f)
-                except json.JSONDecodeError:
-                    history = [] # Start fresh if file is corrupt or empty
-        
-        # Add timestamp to the current metrics for historical record
-        historical_metrics = metrics.copy()
-        historical_metrics['timestamp'] = datetime.now().isoformat()
-        history.append(historical_metrics)
-        
-        with open(history_path, 'w') as f:
-            json.dump(history, f, indent=4)
-        print(f"✅ Metrics history updated at {history_path}")
-
-        return loss, len(self.X_test), {"accuracy": accuracy}
+        """Evaluate the global model on the local validation set."""
+        set_weights(self.model, parameters)
+        loss, metrics = evaluate_model(self.model, self.tokenizer, self.X_test, self.y_test)
+        print(f"Evaluated the global model on {len(self.X_test)} validation samples: "
+              f"accuracy {metrics['accuracy']:.4f}, loss {loss:.4f}")
+        # Flower metrics must be plain values, so a missing AUC is left out
+        result = {k: v for k, v in metrics.items() if v is not None}
+        result["client_name"] = self.name
+        return loss, len(self.X_test), result
 
 
 # --- 4. Start the Client --- #
 if __name__ == "__main__":
-    print("🧠 Federated Mental Health Client - Evaluation Enabled")
+    parser = argparse.ArgumentParser(description="FedSolace federated learning client")
+    parser.add_argument("--client-id", type=int, help="use client_data/client_<id>.db (demo data)")
+    parser.add_argument("--db", help="path of the database to train on (default: this device's chat database)")
+    parser.add_argument("--server", default="127.0.0.1:8080", help="address of the Flower server")
+    parser.add_argument("--include-model-labels", action="store_true",
+                        help="also train on messages whose only label is the model's own detected sentiment")
+    args = parser.parse_args()
+
+    if args.db:
+        db_path, name = args.db, os.path.basename(args.db)
+    elif args.client_id is not None:
+        db_path, name = os.path.join(project_root, "client_data", f"client_{args.client_id}.db"), f"client_{args.client_id}"
+    else:
+        db_path, name = storage.DATABASE_PATH, "this_device"
+
+    print("🧠 Federated Mental Health Client")
     print("=" * 60)
+    print(f"Client: {name} | database: {db_path}")
+    if not os.path.exists(db_path):
+        print("❌ That database does not exist. For demo data run: python scripts/prepare_demo_data.py")
+        sys.exit(1)
 
-    # Load model and tokenizer (improved or base)
-    model, tokenizer = load_model()
-
-    # Load and split local data
-    X_train, X_test, y_train, y_test = load_data()
+    torch.manual_seed(SPLIT_SEED)
+    X_train, X_test, y_train, y_test = load_data(db_path, include_model_labels=args.include_model_labels)
 
     if not X_train:
-        print("❌ No data available for training. Please use the chatbot to generate some data.")
-    else:
-        print(f"🚀 Starting client with {len(X_train)} training examples and {len(X_test)} validation examples...")
-        # Create and start the Flower client
-        client = MentalHealthClient(model, tokenizer, X_train, y_train, X_test, y_test)
-        fl.client.start_numpy_client(server_address="127.0.0.1:8080", client=client)
-        print("✅ Client finished its participation.")
+        print(f"❌ Not enough labelled messages to train (at least {MIN_EXAMPLES} are needed).")
+        print("   In the chat app, use the buttons under a reply to say whether the mood was read correctly,")
+        print("   or build demo data with: python scripts/prepare_demo_data.py")
+        sys.exit(1)
+
+    model, tokenizer = load_model()
+    print(f"🚀 Starting client with {len(X_train)} training examples and {len(X_test)} validation examples...")
+    # Create and start the Flower client
+    client = MentalHealthClient(model, tokenizer, X_train, y_train, X_test, y_test, name=name)
+    fl.client.start_numpy_client(server_address=args.server, client=client)
+    print("✅ Client finished its participation.")

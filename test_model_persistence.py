@@ -1,13 +1,14 @@
 """
 Test script to verify model persistence functionality.
-This script checks if the saved model directory and files exist.
+This script checks if the saved model directory and files exist,
+and whether the chatbot is allowed to use the saved model.
 """
 
 import os
 import json
 
 # --- Define Paths --- #
-# This script assumes it is run from the project root 'P'
+# This script assumes it is run from the project root
 project_root = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(project_root, "saved_models")
 MODEL_PATH = os.path.join(MODEL_DIR, "federated_model.pt")
@@ -41,13 +42,22 @@ else:
             with open(METADATA_PATH, 'r') as f:
                 metadata = json.load(f)
             print(f"   ℹ️  Model saved at: {metadata.get('saved_at', 'N/A')}")
+            if metadata.get("format_version", 1) < 2:
+                print("   ⚠️  Saved by an older version of the project: the chatbot will not load it.")
+                print("      Run federated training again to replace it.")
+            else:
+                metrics = metadata.get("metrics") or {}
+                start = metadata.get("start_metrics") or {}
+                print(f"   ℹ️  Rounds: {metadata.get('rounds')} | clients: {metadata.get('clients')}")
+                if metrics.get("accuracy") is not None and start.get("accuracy") is not None:
+                    print(f"   ℹ️  Server test accuracy: {metrics['accuracy']:.4f} (started from {start['accuracy']:.4f})")
+                print(f"   ℹ️  Approved for the chatbot: {metadata.get('approved')} ({metadata.get('approval_reason')})")
         except (json.JSONDecodeError, OSError) as e:
             print(f"   ⚠️  Could not read metadata file: {e}")
     else:
         print("❌ Model metadata not found")
 
-print("\n🔍 System Status:")
-print("✅ Model persistence code implemented")
-print("✅ FL Server will save final aggregated model")
-print("✅ FL Clients will load improved model if available")
-print("\n🚀 Ready for cumulative federated learning!")
+print("\n🔍 How it works:")
+print("   - The FL server tests the global model after every round and saves it at the end.")
+print("   - The model replaces federated_model.pt only if it tested at least as well as the model it started from.")
+print("   - The chatbot loads an approved federated_model.pt automatically.")

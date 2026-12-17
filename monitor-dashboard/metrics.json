@@ -1,8 +1,402 @@
 {
-    "accuracy": 1.0,
-    "sensitivity": 0.5,
-    "specificity": 0.9898617326988743,
-    "precision": 0.5,
-    "f1_score": 0.5,
-    "auc_roc": 0.5
+    "accuracy": 0.9066666666666666,
+    "sensitivity": 0.9333333333333333,
+    "specificity": 0.8666666666666667,
+    "precision": 0.9130434782608695,
+    "f1_score": 0.9230769230769231,
+    "auc_roc": 0.9600810185185186,
+    "loss": 0.27356245905160903,
+    "by_source": {
+        "EmpatheticDialogues": {
+            "accuracy": 0.9033333333333333,
+            "num_examples": 300
+        },
+        "dair-ai/emotion": {
+            "accuracy": 0.91,
+            "num_examples": 300
+        }
+    },
+    "everyday_check": {
+        "correct": 58,
+        "total": 60
+    },
+    "round": 3,
+    "source": "server_test_set",
+    "timestamp": "2026-12-16T15:26:30.659873",
+    "run_id": "20261216-151448",
+    "test_set": {
+        "source": "dair-ai/emotion and EmpatheticDialogues (test parts, half each)",
+        "num_examples": 600
+    },
+    "settings": {
+        "rounds": 3,
+        "clients": 3,
+        "local_epochs": 1,
+        "differential_privacy": null,
+        "secure_aggregation": null,
+        "started_from": "base model distilbert-base-uncased-finetuned-sst-2-english"
+    },
+    "baseline": {
+        "accuracy": 0.82,
+        "sensitivity": 0.8527777777777777,
+        "specificity": 0.7708333333333334,
+        "precision": 0.8480662983425414,
+        "f1_score": 0.850415512465374,
+        "auc_roc": 0.8834606481481481,
+        "loss": 0.8137504760424296,
+        "by_source": {
+            "EmpatheticDialogues": {
+                "accuracy": 0.8466666666666667,
+                "num_examples": 300
+            },
+            "dair-ai/emotion": {
+                "accuracy": 0.7933333333333333,
+                "num_examples": 300
+            }
+        },
+        "everyday_check": {
+            "correct": 56,
+            "total": 60
+        }
+    },
+    "start": {
+        "accuracy": 0.82,
+        "sensitivity": 0.8527777777777777,
+        "specificity": 0.7708333333333334,
+        "precision": 0.8480662983425414,
+        "f1_score": 0.850415512465374,
+        "auc_roc": 0.8834606481481481,
+        "loss": 0.8137504760424296,
+        "by_source": {
+            "EmpatheticDialogues": {
+                "accuracy": 0.8466666666666667,
+                "num_examples": 300
+            },
+            "dair-ai/emotion": {
+                "accuracy": 0.7933333333333333,
+                "num_examples": 300
+            }
+        },
+        "everyday_check": {
+            "correct": 56,
+            "total": 60
+        },
+        "timestamp": "2026-12-16T15:14:53.780737"
+    },
+    "rounds": [
+        {
+            "round": 0,
+            "accuracy": 0.82,
+            "sensitivity": 0.8527777777777777,
+            "specificity": 0.7708333333333334,
+            "precision": 0.8480662983425414,
+            "f1_score": 0.850415512465374,
+            "auc_roc": 0.8834606481481481,
+            "loss": 0.8137504760424296,
+            "by_source": {
+                "EmpatheticDialogues": {
+                    "accuracy": 0.8466666666666667,
+                    "num_examples": 300
+                },
+                "dair-ai/emotion": {
+                    "accuracy": 0.7933333333333333,
+                    "num_examples": 300
+                }
+            },
+            "everyday_check": {
+                "correct": 56,
+                "total": 60
+            },
+            "timestamp": "2026-12-16T15:14:53.780737"
+        },
+        {
+            "round": 1,
+            "accuracy": 0.8833333333333333,
+            "sensitivity": 0.9416666666666667,
+            "specificity": 0.7958333333333333,
+            "precision": 0.8737113402061856,
+            "f1_score": 0.9064171122994652,
+            "auc_roc": 0.9460763888888889,
+            "loss": 0.30642879764238995,
+            "by_source": {
+                "EmpatheticDialogues": {
+                    "accuracy": 0.88,
+                    "num_examples": 300
+                },
+                "dair-ai/emotion": {
+                    "accuracy": 0.8866666666666667,
+                    "num_examples": 300
+                }
+            },
+            "everyday_check": {
+                "correct": 58,
+                "total": 60
+            },
+            "timestamp": "2026-12-16T15:25:26.522808"
+        },
+        {
+            "round": 2,
+            "accuracy": 0.8883333333333333,
+            "sensitivity": 0.8805555555555555,
+            "specificity": 0.9,
+            "precision": 0.9296187683284457,
+            "f1_score": 0.9044222539229672,
+            "auc_roc": 0.957488425925926,
+            "loss": 0.28623661398887634,
+            "by_source": {
+                "EmpatheticDialogues": {
+                    "accuracy": 0.8866666666666667,
+                    "num_examples": 300
+                },
+                "dair-ai/emotion": {
+                    "accuracy": 0.89,
+                    "num_examples": 300
+                }
+            },
+            "everyday_check": {
+                "correct": 58,
+                "total": 60
+            },
+            "timestamp": "2026-12-16T15:25:56.718309"
+        },
+        {
+            "round": 3,
+            "accuracy": 0.9066666666666666,
+            "sensitivity": 0.9333333333333333,
+            "specificity": 0.8666666666666667,
+            "precision": 0.9130434782608695,
+            "f1_score": 0.9230769230769231,
+            "auc_roc": 0.9600810185185186,
+            "loss": 0.27356245905160903,
+            "by_source": {
+                "EmpatheticDialogues": {
+                    "accuracy": 0.9033333333333333,
+                    "num_examples": 300
+                },
+                "dair-ai/emotion": {
+                    "accuracy": 0.91,
+                    "num_examples": 300
+                }
+            },
+            "everyday_check": {
+                "correct": 58,
+                "total": 60
+            },
+            "timestamp": "2026-12-16T15:26:23.934539"
+        }
+    ],
+    "client_validation": [
+        {
+            "round": 1,
+            "average": {
+                "loss": 0.29586095611254376,
+                "accuracy": 0.8708333333333333,
+                "sensitivity": 0.9097222222222221,
+                "specificity": 0.8125,
+                "precision": 0.8795261437908498,
+                "f1_score": 0.8942271352985639,
+                "auc_roc": 0.94921875
+            },
+            "clients": [
+                {
+                    "client": "client_1",
+                    "num_examples": 80,
+                    "loss": 0.2639506459236145,
+                    "accuracy": 0.8625,
+                    "sensitivity": 0.9166666666666666,
+                    "specificity": 0.78125,
+                    "precision": 0.8627450980392157,
+                    "f1_score": 0.8888888888888888,
+                    "auc_roc": 0.9641927083333334
+                },
+                {
+                    "client": "client_2",
+                    "num_examples": 80,
+                    "loss": 0.31972482800483704,
+                    "accuracy": 0.875,
+                    "sensitivity": 0.9166666666666666,
+                    "specificity": 0.8125,
+                    "precision": 0.88,
+                    "f1_score": 0.8979591836734694,
+                    "auc_roc": 0.9479166666666666
+                },
+                {
+                    "client": "client_3",
+                    "num_examples": 80,
+                    "loss": 0.3039073944091797,
+                    "accuracy": 0.875,
+                    "sensitivity": 0.8958333333333334,
+                    "specificity": 0.84375,
+                    "precision": 0.8958333333333334,
+                    "f1_score": 0.8958333333333334,
+                    "auc_roc": 0.935546875
+                }
+            ],
+            "num_examples": 240
+        },
+        {
+            "round": 2,
+            "average": {
+                "loss": 0.2854563544193904,
+                "accuracy": 0.8708333333333333,
+                "sensitivity": 0.8472222222222221,
+                "specificity": 0.90625,
+                "precision": 0.931266149870801,
+                "f1_score": 0.8871558548977904,
+                "auc_roc": 0.9596354166666666
+            },
+            "clients": [
+                {
+                    "client": "client_1",
+                    "num_examples": 80,
+                    "loss": 0.2460654228925705,
+                    "accuracy": 0.8875,
+                    "sensitivity": 0.875,
+                    "specificity": 0.90625,
+                    "precision": 0.9333333333333333,
+                    "f1_score": 0.9032258064516129,
+                    "auc_roc": 0.9694010416666667
+                },
+                {
+                    "client": "client_2",
+                    "num_examples": 80,
+                    "loss": 0.3001391589641571,
+                    "accuracy": 0.8875,
+                    "sensitivity": 0.8541666666666666,
+                    "specificity": 0.9375,
+                    "precision": 0.9534883720930233,
+                    "f1_score": 0.9010989010989011,
+                    "auc_roc": 0.95703125
+                },
+                {
+                    "client": "client_3",
+                    "num_examples": 80,
+                    "loss": 0.3101644814014435,
+                    "accuracy": 0.8375,
+                    "sensitivity": 0.8125,
+                    "specificity": 0.875,
+                    "precision": 0.9069767441860465,
+                    "f1_score": 0.8571428571428571,
+                    "auc_roc": 0.9524739583333333
+                }
+            ],
+            "num_examples": 240
+        },
+        {
+            "round": 3,
+            "average": {
+                "loss": 0.245230903228124,
+                "accuracy": 0.8958333333333334,
+                "sensitivity": 0.9166666666666666,
+                "specificity": 0.8645833333333334,
+                "precision": 0.9105200945626477,
+                "f1_score": 0.9134323905000596,
+                "auc_roc": 0.9689670138888891
+            },
+            "clients": [
+                {
+                    "client": "client_1",
+                    "num_examples": 80,
+                    "loss": 0.21319922804832458,
+                    "accuracy": 0.9,
+                    "sensitivity": 0.9375,
+                    "specificity": 0.84375,
+                    "precision": 0.9,
+                    "f1_score": 0.9183673469387755,
+                    "auc_roc": 0.9713541666666667
+                },
+                {
+                    "client": "client_2",
+                    "num_examples": 80,
+                    "loss": 0.2960483133792877,
+                    "accuracy": 0.8875,
+                    "sensitivity": 0.8958333333333334,
+                    "specificity": 0.875,
+                    "precision": 0.9148936170212766,
+                    "f1_score": 0.9052631578947369,
+                    "auc_roc": 0.9583333333333334
+                },
+                {
+                    "client": "client_3",
+                    "num_examples": 80,
+                    "loss": 0.22644516825675964,
+                    "accuracy": 0.9,
+                    "sensitivity": 0.9166666666666666,
+                    "specificity": 0.875,
+                    "precision": 0.9166666666666666,
+                    "f1_score": 0.9166666666666666,
+                    "auc_roc": 0.9772135416666667
+                }
+            ],
+            "num_examples": 240
+        }
+    ],
+    "client_training": [
+        {
+            "round": 1,
+            "clients": [
+                {
+                    "client": "client_3",
+                    "num_examples": 320,
+                    "train_loss": 0.6349504147656262
+                },
+                {
+                    "client": "client_2",
+                    "num_examples": 320,
+                    "train_loss": 0.5378335036337376
+                },
+                {
+                    "client": "client_1",
+                    "num_examples": 320,
+                    "train_loss": 0.5340711746597663
+                }
+            ]
+        },
+        {
+            "round": 2,
+            "clients": [
+                {
+                    "client": "client_2",
+                    "num_examples": 320,
+                    "train_loss": 0.3147715059109032
+                },
+                {
+                    "client": "client_3",
+                    "num_examples": 320,
+                    "train_loss": 0.3091753770597279
+                },
+                {
+                    "client": "client_1",
+                    "num_examples": 320,
+                    "train_loss": 0.27225325237959624
+                }
+            ]
+        },
+        {
+            "round": 3,
+            "clients": [
+                {
+                    "client": "client_1",
+                    "num_examples": 320,
+                    "train_loss": 0.1872024444048293
+                },
+                {
+                    "client": "client_3",
+                    "num_examples": 320,
+                    "train_loss": 0.1735733936307952
+                },
+                {
+                    "client": "client_2",
+                    "num_examples": 320,
+                    "train_loss": 0.18718663967447355
+                }
+            ]
+        }
+    ],
+    "skipped_rounds": [],
+    "outcome": {
+        "approved": true,
+        "reason": "test accuracy 0.9067 is at least the starting accuracy 0.8200; 58 of 60 everyday messages read correctly, 56 before training",
+        "saved_to": "saved_models/federated_model.pt"
+    }
 }

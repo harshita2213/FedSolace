@@ -1,0 +1,35 @@
+# Look of the FedSolace chat app. Streamlit reads this file from the folder
+# the app is started in, so start the app from chatbot-ui/ (see the README).
+
+[server]
+# Serves chatbot-ui/static/, which holds the app's font
+enableStaticServing = true
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#2F6F62"
+backgroundColor = "#FAFAF8"
+secondaryBackgroundColor = "#EFEEEA"
+textColor = "#23211F"
+borderColor = "#E2E0DB"
+linkColor = "#2F6F62"
+font = "Figtree, system-ui, sans-serif"
+headingFont = "Figtree, system-ui, sans-serif"
+headingFontSizes = ["1.5rem", "1.25rem", "1.0625rem"]
+headingFontWeights = 600
+baseRadius = "10px"
+showSidebarBorder = true
+
+# Figtree by Erik Kennedy, SIL Open Font License (static/Figtree-OFL.txt)
+[[theme.fontFaces]]
+family = "Figtree"
+url = "app/static/figtree.woff2"
+weight = "400 600"
+style = "normal"
+
+[theme.sidebar]
+backgroundColor = "#F3F2EE"
+secondaryBackgroundColor = "#E8E6E1"

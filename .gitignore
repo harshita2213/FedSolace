@@ -57,6 +57,10 @@ local_user_data.db
 .DS_Store
 Thumbs.db
 
+# Demo data built by scripts/prepare_demo_data.py
+client_data/
+fl-server/eval_data/
+
 # Model files
 *.pt
 *.pth
@@ -142,3 +146,7 @@ cython_debug/
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt
+
+# The apps' theme files hold no secrets and belong in the repo
+!chatbot-ui/.streamlit/config.toml
+!monitor-dashboard/.streamlit/config.toml

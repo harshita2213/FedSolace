@@ -1,23 +1,30 @@
+# Versions the project was last run and tested with (Python 3.12).
+
 # Backend API
-fastapi
-uvicorn[standard]
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+requests==2.34.2
 
 # Frontend & Dashboard
-streamlit
-plotly>=5.0.0
+streamlit==1.68.0
+plotly==7.2.0
 
 # AI & Machine Learning
-google-genai
-transformers
-torch
-scikit-learn
+google-genai==3.9.0
+transformers==5.27.0
+torch==2.15.0
+scikit-learn==1.10.0
 
 # Utilities
-python-dotenv
-cryptography
-pandas
-numpy>=1.20.0
-scikit-learn
+python-dotenv==1.2.4
+cryptography==46.0.7
+pandas==3.1.2
+numpy==2.5.5
 
 # Federated Learning
-flwr[simulation]
+flwr[simulation]==1.32.1
+
+# Demo data (scripts/prepare_demo_data.py)
+huggingface_hub==2.6.0
+pyarrow==26.0.1
